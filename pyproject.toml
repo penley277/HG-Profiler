@@ -1,0 +1,23 @@
+[project]
+name = "hg-profiler"
+version = "0.1.0"
+description = "HG-Profiler: cross-vendor GPU/NPU profiling console (NVIDIA, Ascend, Hygon)"
+readme = "README.md"
+authors = [
+    { name = "songpenglei", email = "songpenglei@ict.ac.cn" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "asyncssh>=2.24.2",
+    "fastapi>=0.165.2",
+    "pydantic>=2.14.4",
+    "uvicorn>=0.55.0",
+    "websockets>=17.4",
+]
+
+[project.scripts]
+hg-profiler = "hg_profiler:main"
+
+[build-system]
+requires = ["uv_build>=0.13.7,<0.14.0"]
+build-backend = "uv_build"
