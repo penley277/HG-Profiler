@@ -15,6 +15,7 @@
 - [接口文档](docs/api.md)：REST、WebSocket、完整数据模型、状态码与 curl 示例。
 - [架构设计](docs/architecture.md)：模块划分、监控/剖析数据流、传输层、存储与安全模型。
 - [开发指南](docs/development.md)：本地运行、前端构建、测试、扩展新采集器与剖析工具。
+- [命令行工具](docs/cli.md)：Rust CLI 的构建、目标选择、probe/sample/record、JSON 与退出码。
 
 服务运行时另提供 Swagger UI：`http://<host>:<port>/docs`，OpenAPI JSON：`/openapi.json`。
 
@@ -90,6 +91,22 @@ SSH 支持密码或私钥（留空则使用 SSH agent / 默认密钥）。默认
 需要严格校验时在 API 请求中设置 `strict_host_key: true`。
 
 容器模式通过 `docker exec` / `podman exec` 在容器内执行采集命令，也可指定容器所在远程主机。
+
+### 命令行（Rust CLI）
+
+`cli/` 提供无守护进程的 Rust CLI，供脚本与 agent 调用，复用同一套采集器、解析器与目标接入逻辑：
+
+```bash
+cd cli && cargo build --release
+./target/release/hg-profiler probe --json
+./target/release/hg-profiler sample --interval 1 --duration 30 --format jsonl
+./target/release/hg-profiler record ncu --json --command "python train.py"
+```
+
+构建、目标选择、NDJSON 事件、JSON schema 与退出码见 [docs/cli.md](docs/cli.md)。
+
+预编译静态二进制见 [Releases](https://github.com/penley277/HG-Profiler/releases)：
+x86_64 与 aarch64 两种架构，musl 静态链接，不依赖目标机 glibc 版本。
 
 ### ncu / nsys 深度剖析
 

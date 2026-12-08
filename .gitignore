@@ -11,3 +11,7 @@ wheels/
 
 # Frontend dependencies
 node_modules/
+
+# Rust CLI build output
+cli/target/
+cli/dist/

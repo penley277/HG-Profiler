@@ -5,8 +5,10 @@
 - Python ≥ 3.12
 - [uv](https://docs.astral.sh/uv/)（依赖与运行）
 - Node.js ≥ 12 + npm（前端构建；推荐 Node 18+）
+- Rust ≥ 1.75 + Cargo（仅构建 `cli/` 时需要）
 - 目标环境中的厂商工具：`nvidia-smi` / `npu-smi` / `rocm-smi`
 - 深度剖析：`ncu` / `nsys`（目标环境）
+- `sshpass`（可选；CLI 使用 SSH 密码或私钥口令认证时需要）
 
 ## 本地运行
 
@@ -37,6 +39,27 @@ npm run watch
 - `index.html`：手写入口
 
 提交前端改动前必须重新执行 `npm run build`，否则 Python 服务仍会提供旧产物。
+
+## Rust CLI
+
+`cli/` 是独立的 Cargo 工程，编译为单个二进制，不依赖 Python 运行时：
+
+```bash
+cd cli
+cargo build --release
+./target/release/hg-profiler probe --json
+cargo test
+cargo clippy --all-targets -- -D warnings
+```
+
+设计约束：
+
+- 不引入 async runtime；命令执行使用 std 进程 + 独立进程组，超时/中断时 `kill(-pgid)`；
+- 参数解析手写，依赖仅 `serde` / `serde_json` / `libc`；
+- SSH 调用系统 `ssh`，密码/口令通过 `sshpass -e` 传递；
+- 解析器位于 `cli/src/collectors/` 与 `cli/src/profilers/`，与 Python 版使用相同夹具；
+- 发布用静态产物由 `./release.sh` 生成，CI 见 `.github/workflows/cli-release.yml`；
+- 命令、JSON 输出与退出码约定见 [命令行工具](cli.md)。
 
 ## 项目结构
 
@@ -71,6 +94,20 @@ npm run watch
 │   │   ├── styles.css
 │   │   └── utils.js
 │   └── build.mjs
+├── cli/                     # Rust CLI（无守护进程）
+│   ├── Cargo.toml
+│   ├── release.sh           # 双架构 musl 静态产物
+│   ├── src/
+│   │   ├── main.rs          # 参数解析与子命令
+│   │   ├── lib.rs
+│   │   ├── collectors/      # 厂商采集与解析
+│   │   ├── profilers/       # ncu / nsys 包装与解析
+│   │   ├── transport.rs     # 本地 / SSH / 容器
+│   │   └── …
+│   └── tests/parsers.rs     # 固定输出夹具测试
+├── .github/
+│   └── workflows/
+│       └── cli-release.yml  # CLI 静态产物 CI
 ├── tests/
 │   ├── test_parsers.py
 │   ├── test_sessions.py
@@ -86,6 +123,14 @@ npm run watch
 uv run python -m unittest discover -s tests -v
 ```
 
+Rust CLI 使用同一批夹具：
+
+```bash
+cd cli
+cargo test
+cargo clippy --all-targets -- -D warnings
+```
+
 覆盖范围：
 
 - 三家厂商解析器：N/A、多 chip、单位换算、零容量；
@@ -95,6 +140,9 @@ uv run python -m unittest discover -s tests -v
 - ncu raw CSV / nsys stats CSV 解析；
 - 剖析任务完成、取消、工具不可用、归档；
 - 本地进程组取消延迟。
+
+Rust CLI 的测试覆盖三家厂商解析器、ncu/nsys CSV 解析与传输回放、容器命令组合、
+本地超时与进程组终止。
 
 单元测试不需要真实 GPU；真实硬件行为需在目标环境手工验证。
 修改解析器时，优先使用真实工具输出作为固定夹具。
@@ -267,7 +315,9 @@ wscat -c ws://127.0.0.1:8000/api/profilers/jobs/<id>/stream
 | --- | --- |
 | `HG_PROFILER_DATA_DIR` | 覆盖会话/任务归档根目录 |
 | `XDG_STATE_HOME` | 未设置 `HG_PROFILER_DATA_DIR` 时的状态目录基准 |
-| `SSH_AUTH_SOCK` | asyncssh 可用的 SSH agent（取决于调用参数） |
+| `HG_PROFILER_SSH_PASSWORD` | Rust CLI 的 SSH 密码（等价于 `--password`） |
+| `HG_PROFILER_SSH_PASSPHRASE` | Rust CLI 的私钥口令（等价于 `--passphrase`） |
+| `SSH_AUTH_SOCK` | SSH agent socket（Python `asyncssh` 与 Rust CLI 的系统 `ssh` 均会使用） |
 
 ## 代码约定
 
@@ -288,3 +338,17 @@ uv build
 
 `uv build` 生成 sdist 与 wheel；构建后端会把 `src/hg_profiler/web/static/`（含字体）
 一并打入 wheel，安装后可直接运行，无需 Node 环境。
+
+Rust CLI 独立构建与分发：
+
+```bash
+cd cli
+./release.sh
+# dist/hg-profiler-<version>-linux-{x86_64,aarch64}-musl.tar.gz
+# dist/SHA256SUMS
+```
+
+产物为 musl 静态链接，不依赖目标机 glibc；脚本使用 rustup 的 musl target 与 `rust-lld`，
+无需交叉编译器或 Docker。推送 `cli-v<version>` 标签时 `.github/workflows/cli-release.yml`
+会自动构建并发布到 GitHub Release。开发机调试仍可直接 `cargo build --release`，或执行
+`cargo install --path cli` 安装到 `~/.cargo/bin`。
